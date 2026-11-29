@@ -1,0 +1,5 @@
+extends:
+  - recommended
+rules:
+  # The only server is the local sandbox started by vintem's compose file; there is no hosted one.
+  no-server-example.com: off
