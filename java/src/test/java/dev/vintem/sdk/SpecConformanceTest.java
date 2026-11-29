@@ -29,6 +29,9 @@ import dev.vintem.sdk.model.RiskAssessment;
 import dev.vintem.sdk.model.RiskSignal;
 import dev.vintem.sdk.model.WebhookDelivery;
 import dev.vintem.sdk.model.WebhookEndpoint;
+import dev.vintem.sdk.webhook.WebhookEvent;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -65,6 +68,8 @@ class SpecConformanceTest {
             entry("IssuedApiKey", IssuedApiKey.class),
             entry("BlockCard", BlockCard.class),
             entry("BlockedCard", BlockedCard.class),
+            entry("PaymentEvent", WebhookEvent.class),
+            entry("RefundSummary", WebhookEvent.Refund.class),
             // {data: [...]} wrappers; the resources return the list itself
             entry("WebhookEndpointList", ListResponse.class),
             entry("WebhookDeliveryList", ListResponse.class),
@@ -83,9 +88,7 @@ class SpecConformanceTest {
             "CreateWebhookEndpoint", // WebhookEndpoints.create(String url)
             "CreateApiKey", // ApiKeys.create(String label)
             "Problem", // read into VintemApiException
-            "PaymentEvent", // webhook package
-            "PaymentEventType", // webhook package
-            "RefundSummary"); // webhook package
+            "PaymentEventType"); // a String with WebhookEvent constants, see paymentEventTypesMatchWebhookEventConstants
 
     private static final JsonNode SCHEMAS = loadSchemas();
 
@@ -148,6 +151,20 @@ class SpecConformanceTest {
         javaValues.remove("UNKNOWN");
         assertThat(javaValues).as(schema).isEqualTo(specValues);
         assertThat(type.getField("UNKNOWN").isAnnotationPresent(JsonEnumDefaultValue.class)).isTrue();
+    }
+
+    @Test
+    void paymentEventTypesMatchWebhookEventConstants() throws Exception {
+        var specValues = new HashSet<String>();
+        SCHEMAS.path("PaymentEventType").path("enum").forEach(v -> specValues.add(v.asText()));
+        var constants = new HashSet<String>();
+        for (Field field : WebhookEvent.class.getFields()) {
+            if (Modifier.isStatic(field.getModifiers()) && field.getType() == String.class) {
+                constants.add((String) field.get(null));
+            }
+        }
+
+        assertThat(constants).isEqualTo(specValues);
     }
 
     @Test
