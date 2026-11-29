@@ -52,3 +52,14 @@ publishing {
     }
     // Only publishToMavenLocal is meant to be used; no remote repository is configured.
 }
+
+/** The end-to-end suite: needs VINTEM_E2E_BASE_URL pointing at a running vintem (see scripts/e2e.sh). */
+val e2eTest by tasks.registering(Test::class) {
+    description = "Runs E2eTest against a running vintem."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    include("**/E2eTest*")
+    outputs.upToDateWhen { false }
+}
