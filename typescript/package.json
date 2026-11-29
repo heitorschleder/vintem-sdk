@@ -20,6 +20,8 @@
     "dist"
   ],
   "scripts": {
+    "generate": "openapi-typescript ../openapi/vintem-payments.yaml --default-non-nullable=false -o src/generated/schema.ts",
+    "check:generated": "npm run generate -- --check",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
