@@ -1,0 +1,101 @@
+{
+  "description": "Standard Webhooks signatures as vintem payments produces them (ADR 0007). Test-only secret. 'now' is Unix seconds; tolerance is 300 s.",
+  "vectors": [
+    {
+      "name": "valid",
+      "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "id": "3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f",
+      "timestamp": "1764400000",
+      "body": "{\"id\":\"3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f\",\"type\":\"payment.captured\",\"occurredAt\":\"2025-11-29T07:06:40Z\",\"payment\":{\"id\":\"7b1e4f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b\",\"method\":\"CARD\",\"status\":\"CAPTURED\",\"merchantId\":\"00000000-0000-4000-8000-000000000101\",\"amountMinor\":12000,\"currency\":\"BRL\",\"capturedMinor\":12000,\"refundedMinor\":0,\"description\":\"Order 1002\",\"declineReason\":null,\"risk\":{\"score\":0,\"signals\":[]},\"card\":{\"last4\":\"1111\"},\"pix\":null,\"createdAt\":\"2025-11-29T07:06:30Z\",\"updatedAt\":\"2025-11-29T07:06:40Z\"}}",
+      "signature": "v1,qWew+ZbyBAMHsKRlIGUsbXkD9yQUHtjexeNsSdZd674=",
+      "now": 1764400010,
+      "valid": true
+    },
+    {
+      "name": "valid-second-of-two-signatures",
+      "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "id": "3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f",
+      "timestamp": "1764400000",
+      "body": "{\"id\":\"3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f\",\"type\":\"payment.captured\",\"occurredAt\":\"2025-11-29T07:06:40Z\",\"payment\":{\"id\":\"7b1e4f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b\",\"method\":\"CARD\",\"status\":\"CAPTURED\",\"merchantId\":\"00000000-0000-4000-8000-000000000101\",\"amountMinor\":12000,\"currency\":\"BRL\",\"capturedMinor\":12000,\"refundedMinor\":0,\"description\":\"Order 1002\",\"declineReason\":null,\"risk\":{\"score\":0,\"signals\":[]},\"card\":{\"last4\":\"1111\"},\"pix\":null,\"createdAt\":\"2025-11-29T07:06:30Z\",\"updatedAt\":\"2025-11-29T07:06:40Z\"}}",
+      "signature": "v1,bm90LWEtcmVhbC1zaWduYXR1cmU= v1,qWew+ZbyBAMHsKRlIGUsbXkD9yQUHtjexeNsSdZd674=",
+      "now": 1764400000,
+      "valid": true
+    },
+    {
+      "name": "valid-at-tolerance-edge",
+      "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "id": "3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f",
+      "timestamp": "1764400000",
+      "body": "{\"id\":\"3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f\",\"type\":\"payment.captured\",\"occurredAt\":\"2025-11-29T07:06:40Z\",\"payment\":{\"id\":\"7b1e4f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b\",\"method\":\"CARD\",\"status\":\"CAPTURED\",\"merchantId\":\"00000000-0000-4000-8000-000000000101\",\"amountMinor\":12000,\"currency\":\"BRL\",\"capturedMinor\":12000,\"refundedMinor\":0,\"description\":\"Order 1002\",\"declineReason\":null,\"risk\":{\"score\":0,\"signals\":[]},\"card\":{\"last4\":\"1111\"},\"pix\":null,\"createdAt\":\"2025-11-29T07:06:30Z\",\"updatedAt\":\"2025-11-29T07:06:40Z\"}}",
+      "signature": "v1,qWew+ZbyBAMHsKRlIGUsbXkD9yQUHtjexeNsSdZd674=",
+      "now": 1764400300,
+      "valid": true
+    },
+    {
+      "name": "body-reordered",
+      "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "id": "3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f",
+      "timestamp": "1764400000",
+      "body": "{\"id\":\"3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f\",\"occurredAt\":\"2025-11-29T07:06:40Z\",\"payment\":{\"amountMinor\":12000,\"capturedMinor\":12000,\"card\":{\"last4\":\"1111\"},\"createdAt\":\"2025-11-29T07:06:30Z\",\"currency\":\"BRL\",\"declineReason\":null,\"description\":\"Order 1002\",\"id\":\"7b1e4f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b\",\"merchantId\":\"00000000-0000-4000-8000-000000000101\",\"method\":\"CARD\",\"pix\":null,\"refundedMinor\":0,\"risk\":{\"score\":0,\"signals\":[]},\"status\":\"CAPTURED\",\"updatedAt\":\"2025-11-29T07:06:40Z\"},\"type\":\"payment.captured\"}",
+      "signature": "v1,qWew+ZbyBAMHsKRlIGUsbXkD9yQUHtjexeNsSdZd674=",
+      "now": 1764400000,
+      "valid": false,
+      "reason": "invalid-signature"
+    },
+    {
+      "name": "timestamp-too-old",
+      "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "id": "3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f",
+      "timestamp": "1764400000",
+      "body": "{\"id\":\"3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f\",\"type\":\"payment.captured\",\"occurredAt\":\"2025-11-29T07:06:40Z\",\"payment\":{\"id\":\"7b1e4f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b\",\"method\":\"CARD\",\"status\":\"CAPTURED\",\"merchantId\":\"00000000-0000-4000-8000-000000000101\",\"amountMinor\":12000,\"currency\":\"BRL\",\"capturedMinor\":12000,\"refundedMinor\":0,\"description\":\"Order 1002\",\"declineReason\":null,\"risk\":{\"score\":0,\"signals\":[]},\"card\":{\"last4\":\"1111\"},\"pix\":null,\"createdAt\":\"2025-11-29T07:06:30Z\",\"updatedAt\":\"2025-11-29T07:06:40Z\"}}",
+      "signature": "v1,qWew+ZbyBAMHsKRlIGUsbXkD9yQUHtjexeNsSdZd674=",
+      "now": 1764400301,
+      "valid": false,
+      "reason": "timestamp-out-of-tolerance"
+    },
+    {
+      "name": "timestamp-in-future",
+      "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "id": "3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f",
+      "timestamp": "1764400000",
+      "body": "{\"id\":\"3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f\",\"type\":\"payment.captured\",\"occurredAt\":\"2025-11-29T07:06:40Z\",\"payment\":{\"id\":\"7b1e4f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b\",\"method\":\"CARD\",\"status\":\"CAPTURED\",\"merchantId\":\"00000000-0000-4000-8000-000000000101\",\"amountMinor\":12000,\"currency\":\"BRL\",\"capturedMinor\":12000,\"refundedMinor\":0,\"description\":\"Order 1002\",\"declineReason\":null,\"risk\":{\"score\":0,\"signals\":[]},\"card\":{\"last4\":\"1111\"},\"pix\":null,\"createdAt\":\"2025-11-29T07:06:30Z\",\"updatedAt\":\"2025-11-29T07:06:40Z\"}}",
+      "signature": "v1,qWew+ZbyBAMHsKRlIGUsbXkD9yQUHtjexeNsSdZd674=",
+      "now": 1764399699,
+      "valid": false,
+      "reason": "timestamp-out-of-tolerance"
+    },
+    {
+      "name": "timestamp-not-a-number",
+      "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "id": "3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f",
+      "timestamp": "yesterday",
+      "body": "{\"id\":\"3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f\",\"type\":\"payment.captured\",\"occurredAt\":\"2025-11-29T07:06:40Z\",\"payment\":{\"id\":\"7b1e4f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b\",\"method\":\"CARD\",\"status\":\"CAPTURED\",\"merchantId\":\"00000000-0000-4000-8000-000000000101\",\"amountMinor\":12000,\"currency\":\"BRL\",\"capturedMinor\":12000,\"refundedMinor\":0,\"description\":\"Order 1002\",\"declineReason\":null,\"risk\":{\"score\":0,\"signals\":[]},\"card\":{\"last4\":\"1111\"},\"pix\":null,\"createdAt\":\"2025-11-29T07:06:30Z\",\"updatedAt\":\"2025-11-29T07:06:40Z\"}}",
+      "signature": "v1,qWew+ZbyBAMHsKRlIGUsbXkD9yQUHtjexeNsSdZd674=",
+      "now": 1764400000,
+      "valid": false,
+      "reason": "invalid-timestamp"
+    },
+    {
+      "name": "wrong-secret",
+      "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "id": "3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f",
+      "timestamp": "1764400000",
+      "body": "{\"id\":\"3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f\",\"type\":\"payment.captured\",\"occurredAt\":\"2025-11-29T07:06:40Z\",\"payment\":{\"id\":\"7b1e4f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b\",\"method\":\"CARD\",\"status\":\"CAPTURED\",\"merchantId\":\"00000000-0000-4000-8000-000000000101\",\"amountMinor\":12000,\"currency\":\"BRL\",\"capturedMinor\":12000,\"refundedMinor\":0,\"description\":\"Order 1002\",\"declineReason\":null,\"risk\":{\"score\":0,\"signals\":[]},\"card\":{\"last4\":\"1111\"},\"pix\":null,\"createdAt\":\"2025-11-29T07:06:30Z\",\"updatedAt\":\"2025-11-29T07:06:40Z\"}}",
+      "signature": "v1,RqE3Tl3pVqOYaRwj7nKLv15owk/KWiwA3MHmO/V8B6M=",
+      "now": 1764400000,
+      "valid": false,
+      "reason": "invalid-signature"
+    },
+    {
+      "name": "v2-only-signature",
+      "secret": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+      "id": "3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f",
+      "timestamp": "1764400000",
+      "body": "{\"id\":\"3f6c1d2e-8a4b-4c7d-9e1f-2a3b4c5d6e7f\",\"type\":\"payment.captured\",\"occurredAt\":\"2025-11-29T07:06:40Z\",\"payment\":{\"id\":\"7b1e4f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b\",\"method\":\"CARD\",\"status\":\"CAPTURED\",\"merchantId\":\"00000000-0000-4000-8000-000000000101\",\"amountMinor\":12000,\"currency\":\"BRL\",\"capturedMinor\":12000,\"refundedMinor\":0,\"description\":\"Order 1002\",\"declineReason\":null,\"risk\":{\"score\":0,\"signals\":[]},\"card\":{\"last4\":\"1111\"},\"pix\":null,\"createdAt\":\"2025-11-29T07:06:30Z\",\"updatedAt\":\"2025-11-29T07:06:40Z\"}}",
+      "signature": "v2,qWew+ZbyBAMHsKRlIGUsbXkD9yQUHtjexeNsSdZd674=",
+      "now": 1764400000,
+      "valid": false,
+      "reason": "invalid-signature"
+    }
+  ]
+}

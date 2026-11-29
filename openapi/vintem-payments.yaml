@@ -1,0 +1,1009 @@
+openapi: 3.1.0
+info:
+  title: Vintem Payments API
+  version: 0.1.0
+  summary: Merchant API of the vintem sandbox payment platform.
+  description: |
+    Card and Pix payments, webhooks, API keys and the card blocklist, as seen by a merchant.
+    Every request except the sandbox ones carries `Authorization: Bearer vk_test_...`.
+
+    Every POST under `/payments` needs an `Idempotency-Key`. A repeated key with the same request
+    returns the first response again with `Idempotent-Replayed: true`; with a different request it
+    answers `409 idempotency-conflict`.
+
+    Errors are RFC 7807 `application/problem+json`. The last path segment of `type` is a stable
+    code, for example `https://vintem.dev/problems/invalid-state`.
+
+    This document is written by hand from the payments service source (vintem `main`).
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://localhost:8411
+    description: Local sandbox started by the vintem compose file
+security:
+  - bearer: []
+tags:
+  - name: payments
+    description: Card authorizations and Pix charges
+  - name: sandbox
+    description: Plays the payer's side; exists only in the sandbox
+  - name: webhooks
+    description: Endpoints that receive payment events and the delivery log
+  - name: api-keys
+    description: The merchant's API keys
+  - name: risk
+    description: The merchant's card blocklist
+paths:
+  /payments/card:
+    post:
+      tags: [payments]
+      operationId: createCardPayment
+      summary: Authorize a card payment
+      description: |
+        Authorizes the amount on the card. Capture it later with `/payments/{id}/capture`.
+        A payment can also come back `DECLINED` with a `declineReason`; that is a 201, not an error.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCardPayment'
+      responses:
+        '201':
+          $ref: '#/components/responses/PaymentCreated'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/LedgerUnavailable'
+  /payments/pix:
+    post:
+      tags: [payments]
+      operationId: createPixCharge
+      summary: Create a Pix charge
+      description: The charge starts `PENDING` and carries a BR Code (`pix.copyPaste`) with the amount.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePixCharge'
+      responses:
+        '201':
+          $ref: '#/components/responses/PaymentCreated'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /payments:
+    get:
+      tags: [payments]
+      operationId: listPayments
+      summary: List payments, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: startingAfter
+          in: query
+          description: The id of the last payment of the previous page.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: A page of payments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPage'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /payments/{id}:
+    get:
+      tags: [payments]
+      operationId: getPayment
+      summary: Get one payment
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: The payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /payments/{id}/capture:
+    post:
+      tags: [payments]
+      operationId: capturePayment
+      summary: Capture an authorized card payment
+      description: Without a body (or without `amountMinor`) the full authorized amount is captured.
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapturePayment'
+      responses:
+        '200':
+          $ref: '#/components/responses/PaymentReplayed'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/LedgerUnavailable'
+  /payments/{id}/void:
+    post:
+      tags: [payments]
+      operationId: voidPayment
+      summary: Release an authorization that was not captured
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          $ref: '#/components/responses/PaymentReplayed'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+  /payments/{id}/refunds:
+    post:
+      tags: [payments]
+      operationId: refundPayment
+      summary: Refund part or all of a captured or paid payment
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundPayment'
+      responses:
+        '200':
+          $ref: '#/components/responses/PaymentReplayed'
+        '400':
+          $ref: '#/components/responses/Problem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/LedgerUnavailable'
+  /sandbox/pix/{txid}/pay:
+    post:
+      tags: [sandbox]
+      operationId: sandboxPayPix
+      summary: Pay a Pix charge as the payer's bank would
+      security: []
+      parameters:
+        - name: txid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The paid charge
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/LedgerUnavailable'
+  /webhook-endpoints:
+    get:
+      tags: [webhooks]
+      operationId: listWebhookEndpoints
+      summary: List enabled webhook endpoints
+      responses:
+        '200':
+          description: The endpoints
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointList'
+        '401':
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [webhooks]
+      operationId: createWebhookEndpoint
+      summary: Register an endpoint
+      description: The response is the only one that carries the signing secret. At most 5 endpoints.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWebhookEndpoint'
+      responses:
+        '201':
+          description: The endpoint with its signing secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedWebhookEndpoint'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /webhook-endpoints/{id}:
+    delete:
+      tags: [webhooks]
+      operationId: deleteWebhookEndpoint
+      summary: Disable an endpoint; its pending deliveries fail
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '204':
+          description: Disabled
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /webhook-deliveries:
+    get:
+      tags: [webhooks]
+      operationId: listWebhookDeliveries
+      summary: The delivery log, newest first
+      parameters:
+        - name: endpointId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DeliveryStatus'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Deliveries, without their attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /webhook-deliveries/{id}:
+    get:
+      tags: [webhooks]
+      operationId: getWebhookDelivery
+      summary: One delivery with every attempt
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: The delivery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /webhook-deliveries/{id}/retry:
+    post:
+      tags: [webhooks]
+      operationId: retryWebhookDelivery
+      summary: Send a FAILED delivery again, with a fresh budget of attempts
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '202':
+          description: Scheduled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDelivery'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+  /api-keys:
+    get:
+      tags: [api-keys]
+      operationId: listApiKeys
+      summary: List the merchant's keys, revoked ones included
+      responses:
+        '200':
+          description: The keys, without their secrets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyList'
+        '401':
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [api-keys]
+      operationId: createApiKey
+      summary: Issue a key
+      description: The response is the only one that carries the key itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApiKey'
+      responses:
+        '201':
+          description: The new key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedApiKey'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /api-keys/{id}:
+    delete:
+      tags: [api-keys]
+      operationId: revokeApiKey
+      summary: Revoke a key
+      description: Revoking a revoked key does nothing. The last active key cannot be revoked.
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '204':
+          description: Revoked
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+  /risk/blocked-cards:
+    get:
+      tags: [risk]
+      operationId: listBlockedCards
+      summary: The merchant's card blocklist
+      responses:
+        '200':
+          description: Blocked cards
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockedCardList'
+        '401':
+          $ref: '#/components/responses/Problem'
+    post:
+      tags: [risk]
+      operationId: blockCard
+      summary: Block the card used in one of the merchant's card payments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockCard'
+      responses:
+        '201':
+          description: Blocked now
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockedCard'
+        '200':
+          description: Was already blocked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockedCard'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /risk/blocked-cards/{id}:
+    delete:
+      tags: [risk]
+      operationId: unblockCard
+      summary: Remove a card from the blocklist
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '204':
+          description: Unblocked
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+webhooks:
+  paymentEvent:
+    post:
+      operationId: receivePaymentEvent
+      summary: A payment changed
+      description: |
+        Signed with the Standard Webhooks scheme: `webhook-id` (the event id, the same on every
+        retry), `webhook-timestamp` (Unix seconds) and `webhook-signature: v1,<base64>`, the
+        HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<raw body>` keyed with the base64-decoded
+        part of the endpoint's `whsec_` secret. Reject timestamps more than 5 minutes away.
+        Delivery is at least once and not globally ordered; dedupe on `webhook-id`.
+      security: []
+      parameters:
+        - name: webhook-id
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: webhook-timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: webhook-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentEvent'
+      responses:
+        '200':
+          description: Any 2xx marks the delivery as succeeded
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: A merchant API key, `vk_test_...`
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 1 to 255 characters. Reuse it to retry the same request safely.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+    PaymentId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ResourceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  headers:
+    IdempotentReplayed:
+      description: Present and `true` when the response is a replay of an earlier request with the same key.
+      schema:
+        type: string
+        enum: ['true']
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+  responses:
+    PaymentCreated:
+      description: The payment was created (a replay answers 201 again, with `Idempotent-Replayed`)
+      headers:
+        Idempotent-Replayed:
+          $ref: '#/components/headers/IdempotentReplayed'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Payment'
+    PaymentReplayed:
+      description: The payment (or, on a replay, the first response for this key)
+      headers:
+        Idempotent-Replayed:
+          $ref: '#/components/headers/IdempotentReplayed'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Payment'
+    Problem:
+      description: An error
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    LedgerUnavailable:
+      description: The ledger is down. The operation is recorded; retry with the same Idempotency-Key.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    AmountMinor:
+      type: integer
+      format: int64
+      description: Integer amount in the currency's minor unit (centavos for BRL).
+      minimum: 1
+      maximum: 99999999999
+    Currency:
+      type: string
+      pattern: '^[A-Z]{3}$'
+      description: ISO 4217 code. The sandbox settles BRL only.
+      examples: [BRL]
+    PaymentMethod:
+      type: string
+      enum: [CARD, PIX]
+    PaymentStatus:
+      type: string
+      description: |
+        PENDING and PAID are Pix states; AUTHORIZED, DECLINED, CAPTURED and VOIDED are card states.
+        EXPIRED is a PENDING Pix charge past its expiry. New values may be added.
+      enum: [PENDING, PAID, AUTHORIZED, DECLINED, CAPTURED, VOIDED, PARTIALLY_REFUNDED, REFUNDED, EXPIRED]
+    Payment:
+      type: object
+      required: [id, method, status, merchantId, amountMinor, currency, capturedMinor, refundedMinor, description, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        merchantId:
+          type: string
+          format: uuid
+        amountMinor:
+          $ref: '#/components/schemas/AmountMinor'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        capturedMinor:
+          type: integer
+          format: int64
+        refundedMinor:
+          type: integer
+          format: int64
+        description:
+          type: string
+        declineReason:
+          type: [string, 'null']
+          description: For example `do_not_honor`, `insufficient_funds`, `expired_card`, `risk_declined`.
+        risk:
+          oneOf:
+            - $ref: '#/components/schemas/RiskAssessment'
+            - type: 'null'
+        card:
+          oneOf:
+            - $ref: '#/components/schemas/CardSummary'
+            - type: 'null'
+        pix:
+          oneOf:
+            - $ref: '#/components/schemas/PixDetails'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CardSummary:
+      type: object
+      required: [last4]
+      properties:
+        last4:
+          type: string
+    PixDetails:
+      type: object
+      required: [txid, copyPaste, expiresAt]
+      properties:
+        txid:
+          type: string
+        copyPaste:
+          type: string
+          description: BR Code payload to show as a QR code or a copy-and-paste string.
+        expiresAt:
+          type: string
+          format: date-time
+    RiskAssessment:
+      type: object
+      required: [score, signals]
+      properties:
+        score:
+          type: integer
+          description: 100 or more declines the payment with `risk_declined`.
+        signals:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskSignal'
+    RiskSignal:
+      type: object
+      required: [rule, score, reason]
+      properties:
+        rule:
+          type: string
+          examples: [high_amount]
+        score:
+          type: integer
+        reason:
+          type: string
+    PaymentPage:
+      type: object
+      required: [data, hasMore]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+        hasMore:
+          type: boolean
+          description: True when a request with `startingAfter` set to the last id returns more.
+    CardDetails:
+      type: object
+      required: [number, expMonth, expYear, cvc, holderName]
+      properties:
+        number:
+          type: string
+          pattern: '^\d{12,19}$'
+        expMonth:
+          type: integer
+          minimum: 1
+          maximum: 12
+        expYear:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+        cvc:
+          type: string
+          pattern: '^\d{3,4}$'
+        holderName:
+          type: string
+    CreateCardPayment:
+      type: object
+      required: [amountMinor, currency, description, card]
+      properties:
+        amountMinor:
+          $ref: '#/components/schemas/AmountMinor'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 200
+        card:
+          $ref: '#/components/schemas/CardDetails'
+    CreatePixCharge:
+      type: object
+      required: [amountMinor, currency, description]
+      properties:
+        amountMinor:
+          $ref: '#/components/schemas/AmountMinor'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 200
+        expiresInSeconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+          default: 1800
+    CapturePayment:
+      type: object
+      properties:
+        amountMinor:
+          $ref: '#/components/schemas/AmountMinor'
+    RefundPayment:
+      type: object
+      required: [amountMinor]
+      properties:
+        amountMinor:
+          $ref: '#/components/schemas/AmountMinor'
+    CreateWebhookEndpoint:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+    WebhookEndpoint:
+      type: object
+      required: [id, url, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    CreatedWebhookEndpoint:
+      type: object
+      required: [id, url, secret, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+        secret:
+          type: string
+          description: '`whsec_` + base64 key. Shown only here.'
+        createdAt:
+          type: string
+          format: date-time
+    WebhookEndpointList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookEndpoint'
+    DeliveryStatus:
+      type: string
+      enum: [PENDING, SUCCEEDED, FAILED]
+    WebhookDelivery:
+      type: object
+      required: [id, endpointId, eventId, eventType, payload, status, attemptCount, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        endpointId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        payload:
+          $ref: '#/components/schemas/PaymentEvent'
+        status:
+          $ref: '#/components/schemas/DeliveryStatus'
+        attemptCount:
+          type: integer
+        nextAttemptAt:
+          type: [string, 'null']
+          format: date-time
+        lastResponseStatus:
+          type: [integer, 'null']
+        lastError:
+          type: [string, 'null']
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+        attempts:
+          type: array
+          description: Only in the single-delivery responses.
+          items:
+            $ref: '#/components/schemas/DeliveryAttempt'
+    DeliveryAttempt:
+      type: object
+      required: [attemptedAt, durationMs]
+      properties:
+        attemptedAt:
+          type: string
+          format: date-time
+        responseStatus:
+          type: [integer, 'null']
+        error:
+          type: [string, 'null']
+        durationMs:
+          type: integer
+    WebhookDeliveryList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/WebhookDelivery'
+    ApiKey:
+      type: object
+      required: [id, label, hint, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        hint:
+          type: string
+          description: The last characters of the key, to tell keys apart.
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, 'null']
+          format: date-time
+        revokedAt:
+          type: [string, 'null']
+          format: date-time
+    IssuedApiKey:
+      type: object
+      required: [id, label, hint, createdAt, key]
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        hint:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        key:
+          type: string
+          description: The key itself. Shown only here.
+    CreateApiKey:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+    ApiKeyList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApiKey'
+    BlockCard:
+      type: object
+      required: [paymentId, reason]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+    BlockedCard:
+      type: object
+      required: [id, cardLast4, reason, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        cardLast4:
+          type: string
+        reason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    BlockedCardList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/BlockedCard'
+    PaymentEventType:
+      type: string
+      description: New types may be added; receivers should ignore types they do not know.
+      enum: [payment.pending, payment.authorized, payment.declined, payment.captured, payment.voided, payment.refunded]
+    PaymentEvent:
+      type: object
+      required: [id, type, occurredAt, payment]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Equals the `webhook-id` header.
+        type:
+          $ref: '#/components/schemas/PaymentEventType'
+        occurredAt:
+          type: string
+          format: date-time
+        payment:
+          $ref: '#/components/schemas/Payment'
+        refund:
+          $ref: '#/components/schemas/RefundSummary'
+    RefundSummary:
+      type: object
+      description: Only on `payment.refunded`.
+      required: [id, amountMinor]
+      properties:
+        id:
+          type: string
+          format: uuid
+        amountMinor:
+          $ref: '#/components/schemas/AmountMinor'
+    Problem:
+      type: object
+      required: [type, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          examples: ['https://vintem.dev/problems/invalid-state']
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
