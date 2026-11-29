@@ -25,7 +25,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "test:e2e": "vitest run test/e2e.test.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",
