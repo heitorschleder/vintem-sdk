@@ -74,10 +74,8 @@ await vintem.payments.capture(auth.data.id);
 try {
   await vintem.payments.refund(auth.data.id, { amountMinor: 2000 });
 } catch (e) {
-  if (e instanceof VintemApiError && e.code === 'amount-exceeds-available') {
-    // ...
-  }
-  throw e;
+  if (!(e instanceof VintemApiError && e.code === 'amount-exceeds-available')) throw e;
+  // ...
 }
 
 for await (const payment of vintem.payments.listAll({ pageSize: 50 })) {
@@ -151,8 +149,10 @@ ResponseEntity<String> receive(@RequestHeader Map<String, String> headers, @Requ
 
 Every POST under `/payments` carries an `Idempotency-Key`: yours, or a UUID the SDK generates once
 for the call. Retries reuse that key, so a dropped connection after the server committed a card
-authorization ends as one payment, returned with `replayed: true`. The result always includes the
-key so you can store it with your order.
+authorization ends as one payment, returned with `replayed: true`. The result includes the key so
+you can store it with your order. When the retries run out, the error carries it instead
+(`idempotencyKey` on the API and connection errors): call again later with that key and the server
+finishes or replays the operation rather than charging twice.
 
 | Request | Retried? |
 |---|---|

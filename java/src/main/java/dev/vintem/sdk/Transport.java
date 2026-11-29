@@ -11,13 +11,18 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Sends one logical API call: auth, idempotency key, retries and error mapping.
@@ -94,17 +99,17 @@ final class Transport {
             boolean canRetry = retrySafe && attempt <= maxRetries;
             HttpResponse<byte[]> response;
             try {
-                response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                response = exchange(request);
             } catch (IOException e) {
                 if (!canRetry) {
                     throw new VintemConnectionException(
-                            method + " " + path + " failed after " + attempt + " attempt(s)", e);
+                            method + " " + path + " failed after " + attempt + " attempt(s)", e, key);
                 }
                 pause(backoff(attempt), e);
                 continue;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new VintemConnectionException(method + " " + path + " interrupted", e);
+                throw new VintemConnectionException(method + " " + path + " interrupted", e, key);
             }
 
             int status = response.statusCode();
@@ -113,13 +118,37 @@ final class Transport {
                         .map("true"::equalsIgnoreCase).orElse(false);
                 return new Response<>(parse(response.body(), type), replayed, key, status);
             }
-            VintemApiException error = toApiException(status, response);
+            VintemApiException error = toApiException(status, response, key);
             if (!canRetry || !isRetryable(error)) {
                 throw error;
             }
             pause(error.retryAfterSeconds().isPresent()
                     ? Duration.ofSeconds(Math.min(error.retryAfterSeconds().getAsLong(), MAX_RETRY_AFTER_SECONDS))
                     : backoff(attempt), error);
+        }
+    }
+
+    /**
+     * One attempt with a deadline on the whole exchange. {@code HttpRequest.timeout} stops at the
+     * response headers, so a server that sends headers and then stalls the body would hang the
+     * caller without this.
+     */
+    private HttpResponse<byte[]> exchange(HttpRequest request) throws IOException, InterruptedException {
+        CompletableFuture<HttpResponse<byte[]>> future =
+                http.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+        try {
+            return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            throw new HttpTimeoutException("no complete response within " + timeout.toMillis() + " ms");
+        } catch (InterruptedException e) {
+            future.cancel(true);
+            throw e;
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException io) {
+                throw io;
+            }
+            throw new IOException(e.getCause());
         }
     }
 
@@ -193,18 +222,17 @@ final class Transport {
         }
     }
 
-    private VintemApiException toApiException(int status, HttpResponse<byte[]> response) {
+    private VintemApiException toApiException(int status, HttpResponse<byte[]> response, String key) {
         Long retryAfter = response.headers().firstValue("Retry-After").map(Transport::parseSeconds).orElse(null);
         String text = new String(response.body(), StandardCharsets.UTF_8);
         JsonNode problem = readObject(text);
-        if (problem == null) {
-            return new VintemApiException(status, "unknown",
-                    text.length() > MAX_DETAIL_CHARS ? text.substring(0, MAX_DETAIL_CHARS) : text, retryAfter);
-        }
-        String type = problem.path("type").asText("");
-        String code = type.isEmpty() ? "unknown" : type.substring(type.lastIndexOf('/') + 1);
-        return new VintemApiException(status, code.isEmpty() ? "unknown" : code,
-                problem.path("detail").asText(""), retryAfter);
+        // RFC 9457: "about:blank" means the problem has no type beyond its HTTP status.
+        String type = problem == null ? "" : problem.path("type").asText("");
+        String code = type.isEmpty() || type.equals("about:blank") ? "" : type.substring(type.lastIndexOf('/') + 1);
+        String detail = problem != null && problem.path("detail").isTextual() ? problem.path("detail").asText()
+                : problem != null && problem.path("title").isTextual() ? problem.path("title").asText()
+                : text.length() > MAX_DETAIL_CHARS ? text.substring(0, MAX_DETAIL_CHARS) : text;
+        return new VintemApiException(status, code.isEmpty() ? "unknown" : code, detail, retryAfter, key);
     }
 
     private JsonNode readObject(String text) {

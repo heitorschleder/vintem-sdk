@@ -53,6 +53,8 @@ final class StubServer implements AutoCloseable {
     record Reply(int status, Map<String, String> headers, String body) {
         static final Reply DROP = new Reply(-1, Map.of(), "");
         static final Reply HANG = new Reply(-2, Map.of(), "");
+        /** Sends a 200 head promising a body, then stops sending. */
+        static final Reply STALL_BODY = new Reply(-3, Map.of(), "");
 
         static Reply json(int status, String body) {
             return new Reply(status, Map.of("Content-Type", "application/json"), body);
@@ -129,6 +131,13 @@ final class StubServer implements AutoCloseable {
 
             Reply reply = handler.handle(request, attempts.incrementAndGet());
             if (reply == Reply.DROP) {
+                return;
+            }
+            if (reply == Reply.STALL_BODY) {
+                socket.getOutputStream().write(("HTTP/1.1 200 X\r\nContent-Type: application/json\r\n"
+                        + "Content-Length: 1000\r\n\r\n{\"id\":").getBytes(StandardCharsets.ISO_8859_1));
+                socket.getOutputStream().flush();
+                in.read(); // blocks until the client gives up or the server closes
                 return;
             }
             if (reply == Reply.HANG) {

@@ -202,4 +202,59 @@ describe('Transport', () => {
 
     expect(result).toMatchObject({ status: 204, data: undefined });
   });
+
+  it('carries the generated idempotency key on the error when 503 retries run out', async () => {
+    const { transport, requests } = await setup(() => problem(503, 'ledger-unavailable'));
+
+    const error = await createCard(transport).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(VintemApiError);
+    expect((error as VintemApiError).idempotencyKey).toMatch(UUID_V4);
+    expect((error as VintemApiError).idempotencyKey).toBe(requests[0]?.headers['idempotency-key']);
+  });
+
+  it('carries the generated idempotency key on the connection error when every attempt drops', async () => {
+    const { transport, requests } = await setup(() => 'drop');
+
+    const error = await createCard(transport).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(VintemConnectionError);
+    expect((error as VintemConnectionError).idempotencyKey).toBe(requests[0]?.headers['idempotency-key']);
+  });
+
+  it('maps an about:blank problem to code unknown', async () => {
+    const { transport } = await setup(() => ({
+      status: 405,
+      body: { type: 'about:blank', title: 'Method Not Allowed', status: 405 },
+    }));
+
+    const error = (await transport.request('GET', '/payments').catch((e: unknown) => e)) as VintemApiError;
+
+    expect(error.code).toBe('unknown');
+    expect(error.detail).toBe('Method Not Allowed');
+  });
+
+  it('keeps the body as detail for JSON errors that are not problems', async () => {
+    const body = { timestamp: '2026-11-29T00:00:00Z', status: 500, error: 'Internal Server Error', path: '/payments' };
+    const { transport } = await setup(() => ({ status: 500, body }));
+
+    const error = (await transport.request('GET', '/payments').catch((e: unknown) => e)) as VintemApiError;
+
+    expect(error.code).toBe('unknown');
+    expect(error.detail).toBe(JSON.stringify(body));
+  });
+
+  it('rejects a missing API key when the client is built', () => {
+    expect(() => new Transport({ apiKey: '' })).toThrow(TypeError);
+    expect(() => new Transport({} as ClientOptions)).toThrow(TypeError);
+  });
+
+  it('rejects an invalid idempotency key before sending anything', async () => {
+    const { transport, requests } = await setup(() => ({ status: 201, body: payment }));
+
+    for (const key of ['', 'x'.repeat(256), 'order-1\r\nX-Injected: 1']) {
+      await expect(createCard(transport, key)).rejects.toThrow(TypeError);
+    }
+    expect(requests).toHaveLength(0);
+  });
 });

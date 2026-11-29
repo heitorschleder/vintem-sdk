@@ -35,5 +35,6 @@ Option 3.
 - A dropped connection on a card authorization ends as one payment, reported with `replayed: true`.
 - Creating a webhook endpoint or an API key is not retried. A timeout there surfaces as a
   connection error, and the caller checks the list before trying again.
-- The key reuse only spans one SDK call. Surviving a process crash needs the caller to persist the
-  key (both READMEs show that pattern with an order id).
+- The key reuse only spans one SDK call. When the retries run out, the thrown error carries the
+  key, so the caller can try again later without a second charge. Surviving a process crash needs
+  the caller to persist the key (the README shows that pattern with an order id).

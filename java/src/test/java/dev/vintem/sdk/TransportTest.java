@@ -186,4 +186,59 @@ class TransportTest {
         assertThat(delays.get(0).toMillis()).isBetween(400L, 600L);
         assertThat(delays.get(1).toMillis()).isBetween(800L, 1200L);
     }
+
+    @Test
+    void carriesTheGeneratedIdempotencyKeyOnTheErrorWhen503RetriesRunOut() {
+        Transport t = transport((req, attempt) -> Reply.problem(503, "ledger-unavailable"));
+
+        var error = catchThrowableOfType(VintemApiException.class, () -> post(t, true, RequestOptions.none()));
+
+        assertThat(error.idempotencyKey()).hasValue(stub.requests.get(0).header("idempotency-key"));
+        assertThat(error.idempotencyKey().orElseThrow()).matches(UUID_V4);
+    }
+
+    @Test
+    void carriesTheGeneratedIdempotencyKeyOnTheConnectionExceptionWhenEveryAttemptDrops() {
+        Transport t = transport((req, attempt) -> Reply.DROP);
+
+        var error = catchThrowableOfType(VintemConnectionException.class, () -> post(t, true, RequestOptions.none()));
+
+        assertThat(error.idempotencyKey()).hasValue(stub.requests.get(0).header("idempotency-key"));
+    }
+
+    @Test
+    void mapsAnAboutBlankProblemToCodeUnknown() {
+        Transport t = transport((req, attempt) -> Reply.json(405,
+                "{\"type\":\"about:blank\",\"title\":\"Method Not Allowed\",\"status\":405}"));
+
+        var error = catchThrowableOfType(VintemApiException.class, () -> t.send("GET", "/payments", Map.of(), null,
+                JsonNode.class, false, true, RequestOptions.none()));
+
+        assertThat(error.code()).isEqualTo("unknown");
+        assertThat(error.detail()).isEqualTo("Method Not Allowed");
+    }
+
+    @Test
+    void keepsTheBodyAsDetailForJsonErrorsThatAreNotProblems() {
+        String body = "{\"timestamp\":\"2026-11-29T00:00:00Z\",\"status\":500,\"error\":\"Internal Server Error\"}";
+        Transport t = transport((req, attempt) -> Reply.json(500, body));
+
+        var error = catchThrowableOfType(VintemApiException.class, () -> t.send("GET", "/payments", Map.of(), null,
+                JsonNode.class, false, true, RequestOptions.none()));
+
+        assertThat(error.code()).isEqualTo("unknown");
+        assertThat(error.detail()).isEqualTo(body);
+    }
+
+    @Test
+    void timeoutCoversABodyThatStalls() {
+        Transport t = transport((req, attempt) -> Reply.STALL_BODY, Duration.ofMillis(200), 0);
+
+        long started = System.nanoTime();
+        assertThatThrownBy(() -> t.send("GET", "/payments", Map.of(), null, JsonNode.class, false, true,
+                RequestOptions.none()))
+                .isInstanceOf(VintemConnectionException.class)
+                .hasCauseInstanceOf(HttpTimeoutException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(3));
+    }
 }

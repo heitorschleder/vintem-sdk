@@ -1,5 +1,6 @@
 package dev.vintem.sdk;
 
+import java.util.Optional;
 import java.util.OptionalLong;
 
 /**
@@ -16,13 +17,19 @@ public class VintemApiException extends RuntimeException {
     private final String code;
     private final String detail;
     private final Long retryAfterSeconds;
+    private final String idempotencyKey;
 
     public VintemApiException(int status, String code, String detail, Long retryAfterSeconds) {
+        this(status, code, detail, retryAfterSeconds, null);
+    }
+
+    public VintemApiException(int status, String code, String detail, Long retryAfterSeconds, String idempotencyKey) {
         super("HTTP " + status + " " + code + (detail == null || detail.isEmpty() ? "" : ": " + detail));
         this.status = status;
         this.code = code;
         this.detail = detail == null ? "" : detail;
         this.retryAfterSeconds = retryAfterSeconds;
+        this.idempotencyKey = idempotencyKey;
     }
 
     public int status() {
@@ -40,5 +47,13 @@ public class VintemApiException extends RuntimeException {
     /** The {@code Retry-After} header in seconds, when the server sent one. */
     public OptionalLong retryAfterSeconds() {
         return retryAfterSeconds == null ? OptionalLong.empty() : OptionalLong.of(retryAfterSeconds);
+    }
+
+    /**
+     * The {@code Idempotency-Key} the request carried, also when the SDK generated it. After a
+     * {@code 503 ledger-unavailable} the server finishes the operation when the same key comes back.
+     */
+    public Optional<String> idempotencyKey() {
+        return Optional.ofNullable(idempotencyKey);
     }
 }

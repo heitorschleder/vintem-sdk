@@ -17,13 +17,15 @@ re-serialized body has different bytes and never verifies.
   the header in constant time, and only then parse and return the event.
 - Failures carry a reason (`missing-header`, `invalid-timestamp`, `timestamp-out-of-tolerance`,
   `invalid-signature`, `invalid-secret`) so a receiver can log why it answered 400.
-- The event `type` is an open string. The six known types are exported as constants. A new event
-  type on the server does not break a receiver compiled against an older SDK.
+- A new event type on the server must not break a receiver built against an older SDK. Java keeps
+  `type` a `String` with constants for the six known types. TypeScript types it as the union of
+  the six (generated from the spec) and does not check it at runtime, so an unknown type arrives
+  as is; receivers keep a `default` branch.
 - `fixtures/webhook-vectors.json` holds signatures computed independently (Python `hmac`, checked
   with `openssl` and with vintem's own `WebhookSignature.verify`). Both SDKs run the same vectors.
 
 ## Consequences
 
 - Express users need `express.raw({type: 'application/json'})` on the webhook route; Spring users
-  take `@RequestBody String`. Both READMEs show it.
+  take `@RequestBody String`. The README shows both.
 - Deduplication on `webhook-id` is the receiver's job; the SDK does not keep state.

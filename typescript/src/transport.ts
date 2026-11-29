@@ -68,6 +68,9 @@ export class Transport {
   readonly #sleep: (ms: number) => Promise<void>;
 
   constructor(opts: ClientOptions) {
+    if (typeof opts.apiKey !== 'string' || opts.apiKey.trim() === '') {
+      throw new TypeError('apiKey is required, for example vk_test_...');
+    }
     this.#apiKey = opts.apiKey;
     this.#baseUrl = (opts.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.#maxRetries = opts.maxRetries ?? 2;
@@ -87,6 +90,7 @@ export class Transport {
   async request<T>(method: HttpMethod, path: string, init: CallInit = {}): Promise<TransportResponse<T>> {
     const { options = {} } = init;
     const idempotencyKey = init.idempotent ? (options.idempotencyKey ?? crypto.randomUUID()) : undefined;
+    if (idempotencyKey !== undefined) checkIdempotencyKey(idempotencyKey);
     const retrySafe = method === 'GET' || idempotencyKey !== undefined;
     const url = this.#url(path, init.query);
     const headers = this.#headers(init, idempotencyKey);
@@ -106,7 +110,7 @@ export class Transport {
         text = await response.text();
       } catch (cause) {
         if (options.signal?.aborted) throw options.signal.reason;
-        if (!canRetry) throw new VintemConnectionError(cause);
+        if (!canRetry) throw new VintemConnectionError(cause, idempotencyKey);
         await this.#sleep(backoffMs(attempt, null));
         continue;
       }
@@ -120,7 +124,8 @@ export class Transport {
         };
       }
 
-      const error = apiErrorFromResponse(response.status, text, parseRetryAfter(response.headers.get('retry-after')));
+      const retryAfter = parseRetryAfter(response.headers.get('retry-after'));
+      const error = apiErrorFromResponse(response.status, text, retryAfter, idempotencyKey);
       if (!canRetry || !isRetryable(error)) throw error;
       await this.#sleep(backoffMs(attempt, error.retryAfterSeconds));
     }
@@ -141,6 +146,15 @@ export class Transport {
     if (init.body !== undefined) headers['content-type'] = 'application/json';
     if (idempotencyKey !== undefined) headers['idempotency-key'] = idempotencyKey;
     return headers;
+  }
+}
+
+const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
+
+/** The server accepts 1 to 255 characters; control characters would break the header. */
+function checkIdempotencyKey(key: string): void {
+  if (key.trim() === '' || key.length > MAX_IDEMPOTENCY_KEY_LENGTH || /[\x00-\x1f\x7f]/.test(key)) {
+    throw new TypeError(`idempotencyKey must be 1 to ${MAX_IDEMPOTENCY_KEY_LENGTH} printable characters`);
   }
 }
 
