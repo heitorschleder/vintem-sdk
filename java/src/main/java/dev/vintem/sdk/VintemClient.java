@@ -18,13 +18,49 @@ public final class VintemClient {
     public static final URI DEFAULT_BASE_URL = URI.create("http://localhost:8411");
 
     private final Transport transport;
+    private final Payments payments;
+    private final WebhookEndpoints webhookEndpoints;
+    private final WebhookDeliveries webhookDeliveries;
+    private final ApiKeys apiKeys;
+    private final BlockedCards blockedCards;
+    private final Sandbox sandbox;
 
     private VintemClient(Transport transport) {
         this.transport = transport;
+        this.payments = new Payments(transport);
+        this.webhookEndpoints = new WebhookEndpoints(transport);
+        this.webhookDeliveries = new WebhookDeliveries(transport);
+        this.apiKeys = new ApiKeys(transport);
+        this.blockedCards = new BlockedCards(transport);
+        this.sandbox = new Sandbox(transport);
     }
 
     public static Builder builder() {
         return new Builder();
+    }
+
+    public Payments payments() {
+        return payments;
+    }
+
+    public WebhookEndpoints webhookEndpoints() {
+        return webhookEndpoints;
+    }
+
+    public WebhookDeliveries webhookDeliveries() {
+        return webhookDeliveries;
+    }
+
+    public ApiKeys apiKeys() {
+        return apiKeys;
+    }
+
+    public BlockedCards blockedCards() {
+        return blockedCards;
+    }
+
+    public Sandbox sandbox() {
+        return sandbox;
     }
 
     Transport transport() {

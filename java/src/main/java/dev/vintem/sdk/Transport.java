@@ -13,6 +13,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.UUID;
@@ -62,10 +63,6 @@ final class Transport {
         this.http = http;
         this.sleeper = sleeper;
         this.mapper = mapper;
-    }
-
-    ObjectMapper mapper() {
-        return mapper;
     }
 
     <T> Response<T> send(String method, String path, Map<String, ?> query, Object body, Class<T> type,
@@ -124,6 +121,14 @@ final class Transport {
                     ? Duration.ofSeconds(Math.min(error.retryAfterSeconds().getAsLong(), MAX_RETRY_AFTER_SECONDS))
                     : backoff(attempt), error);
         }
+    }
+
+    /** GETs a {@code {"data": [...]}} list endpoint and returns the list. */
+    <T> List<T> getList(String path, Map<String, ?> query, Class<T> element) {
+        JavaType type = mapper.getTypeFactory().constructParametricType(ListResponse.class, element);
+        ListResponse<T> response =
+                this.<ListResponse<T>>send("GET", path, query, null, type, false, true, RequestOptions.none()).value();
+        return response == null || response.data() == null ? List.of() : response.data();
     }
 
     /** Percent-encodes one path segment. */
