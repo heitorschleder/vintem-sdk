@@ -52,3 +52,22 @@ function parseObject(text: string): Record<string, unknown> | undefined {
     return undefined;
   }
 }
+
+export type WebhookVerificationFailure =
+  | 'missing-header'
+  | 'invalid-timestamp'
+  | 'timestamp-out-of-tolerance'
+  | 'invalid-signature'
+  | 'invalid-secret';
+
+/** A webhook request did not pass signature verification; answer it with a 4xx and drop it. */
+export class WebhookVerificationError extends Error {
+  override readonly name = 'WebhookVerificationError';
+
+  constructor(
+    readonly reason: WebhookVerificationFailure,
+    message: string,
+  ) {
+    super(message);
+  }
+}
