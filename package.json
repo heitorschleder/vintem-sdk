@@ -3,9 +3,12 @@
   "private": true,
   "description": "Tooling for the OpenAPI description shared by the vintem SDKs",
   "scripts": {
-    "lint:spec": "redocly lint openapi/vintem-payments.yaml"
+    "lint:spec": "redocly lint openapi/vintem-payments.yaml",
+    "test:scripts": "node --test scripts/",
+    "check:upstream": "node scripts/check-upstream.mjs"
   },
   "devDependencies": {
-    "@redocly/cli": "^2.0.0"
+    "@redocly/cli": "^2.0.0",
+    "yaml": "^2.9.1"
   }
 }
