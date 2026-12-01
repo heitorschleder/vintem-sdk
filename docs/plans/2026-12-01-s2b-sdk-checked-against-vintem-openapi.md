@@ -52,7 +52,7 @@ Each difference is one line: `<METHOD path> <where>: <what>` where `<where>` is 
 - Create: `scripts/openapi-diff.mjs` (pure: `diffSpecs(spec, upstream) -> string[]`)
 - Create: `scripts/check-upstream.mjs` (CLI: loads spec YAML + upstream JSON from path or URL, applies `NOT_IN_SDK`/`ACCEPTED`, prints, exit 1 on any)
 - Create: `scripts/openapi-diff.test.mjs`
-- Modify: `package.json` (devDependency `yaml`; scripts `test:scripts`: `node --test scripts/`, `check:upstream`: `node scripts/check-upstream.mjs`)
+- Modify: `package.json` (devDependency `yaml`; scripts `test:scripts`: `node --test 'scripts/**/*.test.mjs'`, `check:upstream`: `node scripts/check-upstream.mjs`)
 
 **Interfaces:**
 - Produces: `diffSpecs(spec: object, upstream: object): string[]`; `applyExceptions(diffs, {notInSdk, accepted}): string[]` (adds stale-entry errors).
