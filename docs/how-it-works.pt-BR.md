@@ -10,9 +10,9 @@ dos controllers do serviço `payments`.
 
 ## O contrato (OpenAPI)
 
-O serviço não publica OpenAPI, então o arquivo foi escrito lendo o código (controllers, records de
-request/response, `PaymentException`). Ele descreve 21 operações, os schemas e, na seção
-`webhooks`, o evento que o comerciante recebe.
+O arquivo foi escrito à mão lendo o código (controllers, records de request/response,
+`PaymentException`). Ele descreve 21 operações, os schemas e, na seção `webhooks`, o evento que o
+comerciante recebe.
 
 Como os clientes ficam presos ao contrato:
 
@@ -23,6 +23,33 @@ Como os clientes ficam presos ao contrato:
 - **Java:** os records são escritos à mão (ficam mais legíveis que código gerado). O
   `SpecConformanceTest` lê o YAML e compara, schema por schema, os nomes das propriedades com os
   componentes do record, e os valores dos enums com as constantes.
+
+### Conferido contra o documento que o servidor publica
+
+Hoje o payments publica `/v3/api-docs` (springdoc), e o vintem commita uma cópia em
+`docs/openapi/payments.json`. O build do vintem falha se a cópia e o servidor divergem. Este
+repositório guarda uma cópia dessa cópia em `openapi/upstream/`. O `npm run check:upstream`
+compara o contrato escrito à mão com ela, e o CI falha em qualquer diferença.
+
+A comparação é por estrutura, não por nome. `POST /payments/card` dos dois lados precisa ter:
+
+- os mesmos parâmetros;
+- os mesmos códigos 2xx;
+- no corpo, as mesmas propriedades, tipos e valores de enum.
+
+Algumas regras e exceções:
+
+- Um `int64` de dinheiro tem que continuar `int64`.
+- No request, o contrato pode exigir mais campos que o servidor, nunca menos.
+- O que fica de fora de propósito tem motivo escrito em `scripts/check-upstream.mjs`: a API do
+  operador e o `payload` da entrega, que o springdoc documenta como string e o servidor manda como
+  objeto.
+- Uma exceção que não acontece mais faz o check falhar.
+
+Por que não gerar os tipos direto do documento do servidor? Porque ele não marca campos
+obrigatórios nas respostas: todo campo viraria opcional no TypeScript. Também não traz o evento de
+webhook, e os nomes são os das classes do servidor (`list_4`, `PaymentResponse`). A ADR 0004
+registra essa escolha.
 
 Pergunta de entrevista: *por que não gerar tudo com openapi-generator?* Porque o código gerado
 traz runtime próprio, estilo do gerador e não resolve o que importa aqui (chave de idempotência,

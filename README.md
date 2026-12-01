@@ -12,6 +12,7 @@ vintem is a sandbox. Nothing here moves real money. This repository is a portfol
 | Path | What it is |
 |---|---|
 | [`openapi/vintem-payments.yaml`](openapi/vintem-payments.yaml) | OpenAPI 3.1 description of the merchant API and the webhook event. Both clients are checked against it. |
+| [`openapi/upstream/`](openapi/upstream/) | A copy of the document vintem payments serves. The spec above is checked against it. |
 | [`typescript/`](typescript/) | `@vintem/sdk`: Node 20+, zero runtime dependencies, `fetch` + WebCrypto. Types generated from the spec. |
 | [`java/`](java/) | `dev.vintem:vintem-sdk`: Java 21, the JDK `HttpClient` and Jackson. Records checked against the spec by a test. |
 | [`fixtures/webhook-vectors.json`](fixtures/webhook-vectors.json) | Signature test vectors both SDKs run. |
@@ -19,6 +20,9 @@ vintem is a sandbox. Nothing here moves real money. This repository is a portfol
 | [`docs/adr/`](docs/adr/) | Decisions. Study guide in Portuguese: [`docs/how-it-works.pt-BR.md`](docs/how-it-works.pt-BR.md). |
 
 ```
+   vintem payments /v3/api-docs ── docs/openapi/payments.json (vintem CI)
+                                    │ copied to openapi/upstream/
+                                    │ npm run check:upstream (this CI)
              openapi/vintem-payments.yaml
               │                      │
    openapi-typescript         SpecConformanceTest
@@ -31,7 +35,9 @@ vintem is a sandbox. Nothing here moves real money. This repository is a portfol
 ```
 
 Why a handwritten spec plus handwritten clients instead of a code generator:
-[ADR 0001](docs/adr/0001-one-spec-two-handwritten-clients.md).
+[ADR 0001](docs/adr/0001-one-spec-two-handwritten-clients.md). Why the spec is checked against
+the served document rather than generated from it:
+[ADR 0004](docs/adr/0004-spec-checked-against-the-served-document.md).
 
 ## Install
 
@@ -187,6 +193,7 @@ ignored, Java maps an unknown enum value to `UNKNOWN`, and event `type` is a pla
 
 ```bash
 npm ci && npm run lint:spec                                   # the spec (Redocly)
+npm run test:scripts && npm run check:upstream                # the spec against vintem's served document
 cd typescript && npm ci && npm run check:generated && npm run typecheck && npm test
 cd java && ./gradlew build                                     # includes SpecConformanceTest
 scripts/e2e.sh ../vintem                                       # both SDKs against a real vintem (Docker)
@@ -196,12 +203,31 @@ The unit suites run against in-process stub servers that can drop connections, h
 `503` with `Retry-After`. The end-to-end suites start vintem's compose file and run the same
 scenario in both languages: Pix charge and sandbox payment, card authorize, replay, key conflict,
 capture, partial refund, over-refund, processor decline, paging, webhook endpoint, not-found.
+Before the suites, `scripts/e2e.sh` checks the spec against that vintem's live `/v3/api-docs`.
+
+### Keeping the spec in step with vintem
+
+When vintem changes its API, its `docs/openapi/payments.json` changes in the same commit. To pick
+that up here:
+
+```bash
+git -C ../vintem fetch
+scripts/sync-upstream.sh                 # origin/main of ../vintem; or: scripts/sync-upstream.sh <ref> <checkout>
+npm run check:upstream                   # lists every difference, one per line
+```
+
+Fix `openapi/vintem-payments.yaml`, then run `npm run generate` in `typescript/` and update the Java
+records (`SpecConformanceTest` names the ones that changed). Operations the SDK leaves out on purpose,
+and places where the served document is wrong, are listed with a reason in
+[`scripts/check-upstream.mjs`](scripts/check-upstream.mjs). An entry that stops matching fails the
+check.
 
 ## Decisions
 
 - [ADR 0001](docs/adr/0001-one-spec-two-handwritten-clients.md): one handwritten spec, two handwritten clients checked against it
 - [ADR 0002](docs/adr/0002-idempotency-keys-and-retry-safety.md): the SDK owns idempotency keys and retries only what is safe
 - [ADR 0003](docs/adr/0003-webhook-verification.md): webhook verification on the raw body, event types as open strings
+- [ADR 0004](docs/adr/0004-spec-checked-against-the-served-document.md): the spec is checked against the document payments serves
 
 ---
 
