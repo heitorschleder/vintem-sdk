@@ -14,5 +14,8 @@ docker compose -p "$project" -f "$vintem/compose.yaml" up -d --build --wait
 
 export VINTEM_E2E_BASE_URL="http://localhost:${PAYMENTS_PORT:-8411}"
 
+# The spec against the document this vintem serves (CI checks the vendored copy only).
+(cd "$root" && npm run check:upstream -- "$VINTEM_E2E_BASE_URL/v3/api-docs")
+
 (cd "$root/typescript" && npm run test:e2e)
 (cd "$root/java" && ./gradlew e2eTest)

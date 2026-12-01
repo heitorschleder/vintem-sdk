@@ -36,6 +36,5 @@ the spec gets a schema that no record maps.
   Jackson (Java).
 - Transport behavior (keys, retries, errors) is written twice. The two test suites use the same
   case names so a reviewer can compare them side by side.
-- The spec can drift from the *server* until the server serves the spec itself. The end-to-end
-  suites (run against a real vintem) are the current check. Follow-up: have payments publish
-  `/v3/api-docs` and diff it against this file in CI.
+- The spec could drift from the *server*, with only the end-to-end suites to notice. Payments now
+  serves `/v3/api-docs`, and CI checks this file against it (ADR 0004).

@@ -14,6 +14,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint:spec
+      - run: npm run test:scripts
+      # The spec against vintem's served document (vendored in openapi/upstream/, see ADR 0004)
+      - run: npm run check:upstream
   typescript:
     runs-on: ubuntu-latest
     defaults:
