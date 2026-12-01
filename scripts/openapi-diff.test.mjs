@@ -150,3 +150,36 @@ test('exceptions silence listed differences and stale ones are errors', () => {
     'ACCEPTED entry "GET /y: stale" is stale: the difference no longer occurs',
   ]);
 });
+
+test('parameter schemas are compared like body schemas', () => {
+  const path = (format) => ({ in: 'path', name: 'id', required: true, schema: { type: 'string', format } });
+  const status = (values) => ({ in: 'query', name: 'status', schema: { type: 'string', enum: values } });
+  const spec = doc({ params: [path('uuid'), status(['PENDING'])] });
+  const upstream = doc({ params: [path('uuid'), status(['PENDING', 'DEAD'])] });
+  assert.deepEqual(diffSpecs(spec, upstream), [
+    'GET /payments/{} parameter query status: enum differs; only upstream: DEAD',
+  ]);
+  assert.deepEqual(diffSpecs(doc({ params: [path(undefined)] }), doc({ params: [path('uuid')] })), [
+    'GET /payments/{} parameter path {}: format differs; spec (none), upstream uuid',
+  ]);
+});
+
+test('path-level parameters count, header names ignore case', () => {
+  const header = { in: 'header', name: 'Idempotency-Key', required: true, schema: { type: 'string' } };
+  const path = { in: 'path', name: 'id', required: true, schema: { type: 'string' } };
+  const spec = doc({ params: [path, header] });
+  const upstream = doc({ params: [] });
+  upstream.paths['/payments/{id}'].parameters = [path, { ...header, name: 'idempotency-key' }];
+  assert.deepEqual(diffSpecs(spec, upstream), []);
+});
+
+test('additionalProperties are compared; schema composition fails loudly', () => {
+  const map = (type) => doc({ schema: { type: 'object', additionalProperties: { type } } });
+  assert.deepEqual(diffSpecs(map('integer'), map('string')), [
+    'GET /payments/{} 200 .{*}: type differs; spec integer, upstream string',
+  ]);
+  const composed = doc({ schema: { allOf: [payment(), payment()] } });
+  assert.deepEqual(diffSpecs(composed, composed), [
+    'GET /payments/{} 200: allOf is not compared; describe the schema without it',
+  ]);
+});

@@ -45,14 +45,33 @@ export function applyExceptions(diffs, { notInSdk = {}, accepted = {} }) {
   return remaining;
 }
 
+/**
+ * `METHOD path` (path parameter names replaced by `{}`) -> the operation, with path-level parameters
+ * merged in (the operation's own win on the same location and name).
+ */
 function operations(doc) {
   const ops = new Map();
   for (const [path, item] of Object.entries(doc.paths ?? {})) {
     for (const method of METHODS) {
-      if (item[method]) ops.set(`${method.toUpperCase()} ${path.replace(/\{[^}]+\}/g, '{}')}`, item[method]);
+      const op = item[method];
+      if (!op) continue;
+      const own = (op.parameters ?? []).map((p) => resolve(doc, p));
+      const inherited = (item.parameters ?? []).map((p) => resolve(doc, p))
+        .filter((p) => !own.some((o) => parameterKey(path, o) === parameterKey(path, p)));
+      const parameters = [...inherited, ...own].map((p) => ({ ...p, key: parameterKey(path, p) }));
+      ops.set(`${method.toUpperCase()} ${path.replace(/\{[^}]+\}/g, '{}')}`, { ...op, parameters });
     }
   }
   return ops;
+}
+
+/** Path parameters by position (`{}`, `{}#2`), header names without case, the rest by name. */
+function parameterKey(path, p) {
+  if (p.in === 'path') {
+    const position = (path.match(/\{[^}]+\}/g) ?? []).indexOf(`{${p.name}}`) + 1;
+    return `path {}${position > 1 ? `#${position}` : ''}`;
+  }
+  return `${p.in} ${p.in === 'header' ? p.name.toLowerCase() : p.name}`;
 }
 
 function resolve(doc, node) {
@@ -101,8 +120,9 @@ function diffOperation(key, spec, upstream, diffs) {
   for (const code of specCodes) {
     const specResponse = resolve(spec.doc, spec.op.responses[code]);
     const upstreamResponse = resolve(upstream.doc, upstream.op.responses[code]);
+    const specHeaders = new Set(Object.keys(specResponse.headers ?? {}).map((h) => h.toLowerCase()));
     for (const header of Object.keys(upstreamResponse.headers ?? {})) {
-      if (!(header in (specResponse.headers ?? {}))) diffs.push(`${key} ${code}: header ${header} only upstream`);
+      if (!specHeaders.has(header.toLowerCase())) diffs.push(`${key} ${code}: header ${header} only upstream`);
     }
     const s = jsonSchema(spec.doc, specResponse);
     const u = jsonSchema(upstream.doc, upstreamResponse);
@@ -116,19 +136,31 @@ function jsonSchema(doc, holder) {
 }
 
 function diffParameters(key, spec, upstream, diffs) {
-  const describe = ({ doc, op }) =>
-    new Set((op.parameters ?? []).map((p) => resolve(doc, p))
-      .filter((p) => p.in !== 'path')
-      .map((p) => `${p.in} ${p.name} (${p.required ? 'required' : 'optional'})`));
-  const s = describe(spec);
-  const u = describe(upstream);
-  const onlySpec = [...s].filter((p) => !u.has(p)).sort();
-  const onlyUpstream = [...u].filter((p) => !s.has(p)).sort();
+  const byKey = (op) => new Map(op.parameters.map((p) => [p.key, p]));
+  const s = byKey(spec.op);
+  const u = byKey(upstream.op);
+  const describe = (p) => `${p.in} ${p.in === 'path' ? p.key.slice(5) : p.name} (${p.required ? 'required' : 'optional'})`;
+  const onlySpec = [];
+  const onlyUpstream = [];
+  for (const [k, p] of s) {
+    const other = u.get(k);
+    if (!other || Boolean(other.required) !== Boolean(p.required)) onlySpec.push(describe(p));
+  }
+  for (const [k, p] of u) {
+    const other = s.get(k);
+    if (!other || Boolean(other.required) !== Boolean(p.required)) onlyUpstream.push(describe(p));
+  }
   if (onlySpec.length || onlyUpstream.length) {
     const parts = [];
-    if (onlySpec.length) parts.push(`only in the SDK spec ${onlySpec.join(', ')}`);
-    if (onlyUpstream.length) parts.push(`only upstream ${onlyUpstream.join(', ')}`);
+    if (onlySpec.length) parts.push(`only in the SDK spec ${onlySpec.sort().join(', ')}`);
+    if (onlyUpstream.length) parts.push(`only upstream ${onlyUpstream.sort().join(', ')}`);
     diffs.push(`${key} parameters: ${parts.join('; ')}`);
+  }
+  for (const [k, p] of [...s].sort(([a], [b]) => a.localeCompare(b))) {
+    const other = u.get(k);
+    if (!other) continue;
+    const label = `${key} parameter ${p.in === 'path' ? p.key : `${p.in} ${p.name}`}`;
+    diffSchema(label, '', { doc: spec.doc, node: p.schema ?? {} }, { doc: upstream.doc, node: other.schema ?? {} }, true, diffs);
   }
 }
 
@@ -137,6 +169,11 @@ function diffSchema(prefix, where, spec, upstream, request, diffs) {
   const u = unwrap(upstream.doc, upstream.node);
   const label = where ? `${prefix} ${where}` : prefix;
 
+  const composed = ['allOf', 'oneOf', 'anyOf'].find((k) => s[k] || u[k]);
+  if (composed) {
+    diffs.push(`${label}: ${composed} is not compared; describe the schema without it`);
+    return;
+  }
   if ((s.type ?? '') !== (u.type ?? '')) {
     diffs.push(`${label}: type differs; spec ${s.type ?? '(none)'}, upstream ${u.type ?? '(none)'}`);
     return;
@@ -171,6 +208,10 @@ function diffSchema(prefix, where, spec, upstream, request, diffs) {
       const missing = (u.required ?? []).filter((r) => !specRequired.has(r)).sort();
       if (missing.length) diffs.push(`${label}: upstream requires ${missing.join(', ')}, the SDK spec does not`);
     }
+  }
+  const extra = (n) => (typeof n.additionalProperties === 'object' ? n.additionalProperties : undefined);
+  if (extra(s) || extra(u)) {
+    diffSchema(prefix, `${where}.{*}`, { doc: spec.doc, node: extra(s) ?? {} }, { doc: upstream.doc, node: extra(u) ?? {} }, request, diffs);
   }
   if (s.items || u.items) {
     diffSchema(prefix, `${where}[]`, { doc: spec.doc, node: s.items ?? {} }, { doc: upstream.doc, node: u.items ?? {} }, request, diffs);

@@ -50,6 +50,8 @@ Option 3.
 - Request bodies: every field the server requires must be required in the spec. The spec may require
   more, because a primitive with `@Positive` is required in practice even when springdoc does not
   say so.
+- `allOf`, and `oneOf`/`anyOf` other than a nullable wrapper, are reported as "not compared"
+  instead of being skipped. Neither document uses them today.
 - Not compared:
   - response `required` and nullability, which the server document does not carry;
   - validation limits (`maxLength`, `pattern`);
@@ -72,6 +74,10 @@ payments ─OpenApiDriftTest─▶ payments.json ─check:upstream─▶ vintem-
                                                               └─SpecConformanceTest─▶ Java records
 ```
 
+- The served document arrives with vintem#17 (P8). Until that PR merges, the vendored copy comes
+  from its branch (`SOURCE` names the commit), `scripts/sync-upstream.sh` with no argument fails
+  because vintem `main` has no `docs/openapi/payments.json`, and `scripts/e2e.sh` needs a vintem
+  checkout that includes P8. After the merge, re-sync from `main`.
 - The vendored copy can lag behind vintem `main` until someone runs the sync script. The e2e run
   closes that gap whenever it is run, because it checks against the live server.
 - Follow-ups for vintem: type the delivery `payload` as an object, and give operations stable ids.

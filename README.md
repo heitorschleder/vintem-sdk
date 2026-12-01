@@ -203,7 +203,8 @@ The unit suites run against in-process stub servers that can drop connections, h
 `503` with `Retry-After`. The end-to-end suites start vintem's compose file and run the same
 scenario in both languages: Pix charge and sandbox payment, card authorize, replay, key conflict,
 capture, partial refund, over-refund, processor decline, paging, webhook endpoint, not-found.
-Before the suites, `scripts/e2e.sh` checks the spec against that vintem's live `/v3/api-docs`.
+Before the suites, `scripts/e2e.sh` checks the spec against that vintem's live `/v3/api-docs`, so
+it needs a vintem checkout that serves it (vintem#17, P8, or later).
 
 ### Keeping the spec in step with vintem
 
@@ -213,6 +214,7 @@ that up here:
 ```bash
 git -C ../vintem fetch
 scripts/sync-upstream.sh                 # origin/main of ../vintem; or: scripts/sync-upstream.sh <ref> <checkout>
+                                         # (until vintem#17 merges: scripts/sync-upstream.sh origin/p8-payments-openapi)
 npm run check:upstream                   # lists every difference, one per line
 ```
 

@@ -14,6 +14,8 @@ ref=${1:-origin/main}
 vintem=${2:-"$here/../vintem"}
 dir="$here/openapi/upstream"
 
+trap 'rm -f "$dir/payments.json.tmp"' EXIT
+
 sha=$(git -C "$vintem" rev-parse --verify "$ref^{commit}")
 git -C "$vintem" show "$sha:docs/openapi/payments.json" >"$dir/payments.json.tmp"
 node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$dir/payments.json.tmp"

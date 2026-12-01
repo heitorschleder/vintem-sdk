@@ -6,6 +6,7 @@
 //
 // Refresh the vendored copy with scripts/sync-upstream.sh. Rules: docs/adr/0004.
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { applyExceptions, diffSpecs } from './openapi-diff.mjs';
@@ -34,11 +35,12 @@ const ACCEPTED = Object.fromEntries(
 
 async function load(source) {
   if (/^https?:\/\//.test(source)) {
-    const response = await fetch(source);
+    const response = await fetch(source, { signal: AbortSignal.timeout(10_000) });
     if (!response.ok) throw new Error(`${source} answered ${response.status}`);
     return response.json();
   }
-  return JSON.parse(await readFile(source, 'utf8'));
+  // npm runs scripts from the package root; INIT_CWD is where `npm run` was typed.
+  return JSON.parse(await readFile(resolve(process.env.INIT_CWD ?? process.cwd(), source), 'utf8'));
 }
 
 const source = process.argv[2] ?? fileURLToPath(new URL('openapi/upstream/payments.json', root));

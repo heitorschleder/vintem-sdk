@@ -33,7 +33,7 @@ compara o contrato escrito à mão com ela, e o CI falha em qualquer diferença.
 
 A comparação é por estrutura, não por nome. `POST /payments/card` dos dois lados precisa ter:
 
-- os mesmos parâmetros;
+- os mesmos parâmetros (lugar, nome, obrigatório e o schema de cada um);
 - os mesmos códigos 2xx;
 - no corpo, as mesmas propriedades, tipos e valores de enum.
 
@@ -42,13 +42,15 @@ Algumas regras e exceções:
 - Um `int64` de dinheiro tem que continuar `int64`.
 - No request, o contrato pode exigir mais campos que o servidor, nunca menos.
 - O que fica de fora de propósito tem motivo escrito em `scripts/check-upstream.mjs`: a API do
-  operador e o `payload` da entrega, que o springdoc documenta como string e o servidor manda como
-  objeto.
+  operador, três leituras que só o dashboard usa (`/merchant`, `/payments/summary`,
+  `/payments/{id}/operations`) e o `payload` da entrega, que o springdoc documenta como string e o
+  servidor manda como objeto.
 - Uma exceção que não acontece mais faz o check falhar.
 
 Por que não gerar os tipos direto do documento do servidor? Porque ele não marca campos
 obrigatórios nas respostas: todo campo viraria opcional no TypeScript. Também não traz o evento de
-webhook, e os nomes são os das classes do servidor (`list_4`, `PaymentResponse`). A ADR 0004
+webhook, os schemas têm o nome das classes do servidor (`PaymentResponse`) e os `operationId` são
+numerados pelo springdoc (`list_4`). A ADR 0004
 registra essa escolha.
 
 Pergunta de entrevista: *por que não gerar tudo com openapi-generator?* Porque o código gerado
